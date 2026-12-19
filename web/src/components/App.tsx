@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Preview, type Profile, type Project, type Task } from '../lib/api';
-import { modelName } from '../lib/domain';
+import { engineOf, modelName } from '../lib/domain';
 import { Assistant } from './Assistant';
 import { Board } from './Board';
 import { useAnnounce } from '../lib/voice';
@@ -115,7 +115,7 @@ function Shell() {
           fields={[
             { name: 'profile', label: 'Claude Code', options: profileOptions, value: project.profile, hint: 'Cada perfil é uma pasta de configuração do Claude Code (conta). Para usar outra, adicione um perfil.' },
             { name: 'default_exec_model', label: 'Agente que executa as tarefas', value: project.default_exec_model ?? '',
-              options: [{ value: '', label: 'Automático: o Claude sugere um modelo por tarefa' }, ...taskModels.map((m) => ({ value: m, label: modelName(m) + (m.startsWith('grok') ? ' (CLI do Grok)' : '') }))],
+              options: [{ value: '', label: 'Automático: o Claude sugere um modelo por tarefa' }, ...taskModels.map((m) => ({ value: m, label: modelName(m) + (engineOf(m) === 'grok' ? ' (CLI do Grok)' : engineOf(m) === 'agy' ? ' (CLI do Antigravity)' : '') }))],
               hint: 'Vale para as tarefas novas deste projeto. Dá para trocar em cada tarefa (aba Detalhes). A revisão do código continua sendo do Claude.' },
             { name: 'reviewer_model', label: 'Modelo da revisão do código', options: models.map((m) => ({ value: m, label: modelName(m) })), value: project.reviewer_model, hint: 'Recomendado: Sonnet. É quem decide se o código volta para o agente.' },
             { name: 'review_model', label: 'Modelo dos textos (sugerir modelo, assistente e PR)', options: models.map((m) => ({ value: m, label: modelName(m) })), value: project.review_model },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Preview, type Project, type Task, type TaskEvent } from '../lib/api';
-import { STATUS_TXT, modelName, statusTone } from '../lib/domain';
+import { STATUS_TXT, engineOf, modelName, statusTone } from '../lib/domain';
 import { canDictate, useDictation } from '../lib/speech';
 import { ActionButton } from './ActionButton';
 import { ConfirmDialog } from './Dialogs';
@@ -175,7 +175,8 @@ function Page() {
                 {models.map((m) => <label key={m}><input type="radio" name="model" value={m} checked={model === m} disabled={!modelEditable} onChange={() => setDraft({ ...dr, model: m })} /><span>{modelName(m)}{m === task.suggested_model ? ' ✦' : ''}</span></label>)}
               </div>
               {task.status === 'pr_open' && <p className="help">Com o PR aberto, o modelo escolhido vale para os próximos ajustes pedidos no chat. O novo agente continua a partir da branch, sem refazer o trabalho.</p>}
-              {model?.startsWith('grok') && <p className="help">Roda pelo CLI do Grok, com o login do próprio <code>grok</code>: o perfil do projeto não se aplica e o custo em dólar não é medido. A revisão do código continua sendo feita pelo Claude.</p>}
+              {engineOf(model) === 'grok' && <p className="help">Roda pelo CLI do Grok, com o login do próprio <code>grok</code>: o perfil do projeto não se aplica e o custo em dólar não é medido. A revisão do código continua sendo feita pelo Claude.</p>}
+              {engineOf(model) === 'agy' && <p className="help">Roda pelo CLI do Antigravity (<code>agy</code>), com o login da sua conta Google: o perfil do projeto não se aplica e o custo em dólar não é medido. Há limite de uso do plano (veja com <code>agy usage</code>). Comandos fora da lista permitida são negados e a revisão do código continua sendo do Claude.</p>}
               {task.suggestion_reason && <div className="suggest"><Icon name="spark" /><span><b>Sugestão: {modelName(task.suggested_model)}. </b>{task.suggestion_reason}</span></div>}
             </div>
             <div className="field att-gallery"><span className="lbl">Imagens</span>

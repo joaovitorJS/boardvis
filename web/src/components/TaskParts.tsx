@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Preview, type Project, type Task, type TaskEvent } from '../lib/api';
-import { modelName, usd } from '../lib/domain';
+import { engineOf, modelName, usd } from '../lib/domain';
 import { Thumbs } from './Attach';
 import { ActionButton } from './ActionButton';
 import { Icon } from './Icon';
@@ -85,16 +85,18 @@ function CopyRow({ label, value, mono = true }: { label: string; value: string; 
 export function SessionPanel({ task, project, profile }: { task: Task; project: Project; profile: { name: string; config_dir: string | null } | null }) {
   const live = ['ready', 'running', 'reviewing'].includes(task.status);
   const configDir = profile?.config_dir ?? null;
-  const grok = (task.session_model ?? task.model ?? '').startsWith('grok');   // quem criou a sessão (a retomada tem que ser no mesmo CLI)
+  const engine = engineOf(task.session_model ?? task.model);   // quem criou a sessão (a retomada tem que ser no mesmo CLI)
   const cmd = task.session_id && task.worktree
-    ? `cd ${sq(task.worktree)} && ${grok ? '' : configDir ? `CLAUDE_CONFIG_DIR=${sq(configDir)} ` : ''}${grok ? 'grok' : 'claude'} --resume ${task.session_id}`
+    ? `cd ${sq(task.worktree)} && ${engine === 'claude' && configDir ? `CLAUDE_CONFIG_DIR=${sq(configDir)} ` : ''}${engine === 'agy' ? 'agy' : engine === 'grok' ? 'grok' : 'claude'} --resume ${task.session_id}`
     : null;
   return (
     <>
       <div className="panel">
         <h3><Icon name="cpu" />Quem está executando</h3>
-        {grok
+        {engine === 'grok'
           ? <div className="kv"><span className="k">Agente</span><span className="v"><b>Grok (CLI <span className="mono">grok</span>)</b><span className="faint"> · login do grok.com, sem perfil do Claude Code</span></span></div>
+          : engine === 'agy'
+          ? <div className="kv"><span className="k">Agente</span><span className="v"><b>Antigravity (CLI <span className="mono">agy</span>)</b><span className="faint"> · login Google, sem perfil do Claude Code</span></span></div>
           : <div className="kv"><span className="k">Claude Code</span><span className="v"><b>{project.profile}</b>{configDir ? <span className="mono faint"> · {configDir}</span> : <span className="faint"> · padrão (~/.claude)</span>}</span></div>}
         <div className="kv"><span className="k">Modelo (executa)</span><span className="v"><span className="tag acc">{modelName(task.model)}</span></span></div>
         <div className="kv"><span className="k">Modelo (revisa)</span><span className="v"><span className="tag">{modelName(project.reviewer_model)}</span></span></div>

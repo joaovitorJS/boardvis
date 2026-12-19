@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR, all, get, logEvent, updateTask } from './db.ts';
-import { MODELS, isGrok, runClaude, type RunResult } from './claude.ts';
+import { MODELS, engineOf, runClaude, type RunResult } from './claude.ts';
 import { UPLOAD_DIR, imageNote, markSent, taskImages, getUpload } from './uploads.ts';
 
 const exec = promisify(execFile);
@@ -172,8 +172,8 @@ export async function processTask(taskId: number) {
       logEvent(taskId, 'phase', feedback ? 'Executando (ajustes)…' : 'Executando…');
       // Sessão retomada já viu as imagens antigas: manda só as novas. Sessão nova recebe todas.
       const model = task.model ?? MODELS[1];
-      // A sessão pertence ao agente que a criou. Se o modelo da tarefa trocou entre Claude e Grok, o novo agente não retoma: recomeça lendo a branch.
-      const sameAgent = isGrok(task.session_model ?? model) === isGrok(model);
+      // A sessão pertence ao agente que a criou. Se o modelo da tarefa trocou de motor (Claude, Grok ou Antigravity), o novo agente não retoma: recomeça lendo a branch.
+      const sameAgent = engineOf(task.session_model ?? model) === engineOf(model);
       const resuming = !!(feedback && task.session_id && sameAgent);
       const handoff = !!(feedback && task.session_id && !sameAgent);
       const imgs = taskImages(taskId).filter((i) => !resuming || !i.sent);

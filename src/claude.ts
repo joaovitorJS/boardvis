@@ -4,8 +4,13 @@ import { logEvent } from './db.ts';
 export const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
 /** Modelos que rodam pelo CLI `grok` (xAI), não pelo Claude Code. Só para executar tarefas: sugestão, revisão, assistente e PR continuam no Claude. */
 export const GROK_MODELS = ['grok-4.7'];
-export const TASK_MODELS = [...MODELS, ...GROK_MODELS];
-export const isGrok = (model?: string | null) => !!model && GROK_MODELS.includes(model);
+/** Modelos do Antigravity CLI (`agy`, Google). Os sufixos são o esforço de raciocínio; `agy models` lista os disponíveis. Também só para executar tarefas. */
+export const AGY_MODELS = ['gemini-helium-medium', 'gemini-helium-high', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-high'];
+export const TASK_MODELS = [...MODELS, ...GROK_MODELS, ...AGY_MODELS];
+export type Engine = 'claude' | 'grok' | 'agy';
+/** Qual CLI roda o modelo. Valores antigos (ex.: "claude" gravado em session_model) caem em Claude. */
+export const engineOf = (model?: string | null): Engine => (model && GROK_MODELS.includes(model) ? 'grok' : model && AGY_MODELS.includes(model) ? 'agy' : 'claude');
+export const isGrok = (model?: string | null) => engineOf(model) === 'grok';
 
 export type RunOpts = {
   configDir: string | null;
@@ -47,23 +52,42 @@ export function cancelTask(taskId: number): boolean {
 
 function brief(input: any): string {
   if (!input) return '';
-  const v = input.command ?? input.file_path ?? input.path ?? input.target_directory ?? input.pattern ?? input.description ?? JSON.stringify(input);
+  const v = input.command ?? input.CommandLine ?? input.file_path ?? input.path ?? input.Path ?? input.AbsolutePath ?? input.target_directory ?? input.pattern ?? input.description ?? JSON.stringify(input);
   return String(v).replace(/\s+/g, ' ').slice(0, 160);
 }
 
 const GROK_READ_ONLY = 'Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(pwd:*)';
 const GROK_RULES = 'Permissões: comandos fora da lista permitida são recusados e encerram a execução. Rode um comando por vez, sem encadear com &&, ; ou |, e sem echo nem redirecionamentos (>). Para ler arquivos use as ferramentas Read, Glob e Grep em vez de cat/ls.';
 
+// Antigravity: as regras vão por --settings (só desta execução). A lista `allow` só confere o PRIMEIRO comando de uma cadeia (`ls && rm x` passa com `command(ls)`),
+// mas `deny` vale para a cadeia inteira: por isso o que o projeto exclui de propósito (push, rebase, reset…) entra como deny. Leitura simples (whoami, pwd…) já passa sem regra.
+const AGY_DENY = ['git push', 'git rebase', 'git reset', 'sudo', 'rm -rf', 'rm -fr', 'curl', 'wget', 'ssh', 'scp'];
+const AGY_RULES = 'Regras de execução: comandos fora da lista permitida são recusados. Para criar ou editar arquivos use as ferramentas de arquivo, nunca echo nem redirecionamentos (>). Nunca use git push, git rebase nem git reset.';
+export function agyPermissions(allowedTools?: string) {
+  const allow = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd'].map((c) => `command(${c})`));
+  // Formato do projeto (Claude): Bash(git status:*) → command(git status)
+  for (const t of (allowedTools ?? '').split(',')) { const m = t.trim().match(/^Bash\((.+?)(?::\*)?\)$/); if (m) allow.add(`command(${m[1].trim()})`); }
+  return { allow: [...allow], deny: AGY_DENY.map((c) => `command(${c})`) };
+}
+
 /** Nome da ferramenta no evento tool_call do Grok: `readToolCall` → `Read`. */
 const grokTool = (key: string) => { const n = key.replace(/ToolCall$/, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
 
 export function runClaude(o: RunOpts): Promise<RunResult> {
   return new Promise((resolve) => {
-    const grok = isGrok(o.model);
-    const bin = grok ? 'grok' : 'claude';
-    const args = ['-p', '--output-format', 'stream-json', '--model', o.model];
+    const engine = engineOf(o.model);
+    const grok = engine === 'grok', agy = engine === 'agy';
+    const bin = agy ? 'agy' : grok ? 'grok' : 'claude';
+    // O agy não lê o prompt do stdin: ele vai preso à flag (-p=...), senão o parser toma a flag seguinte como prompt.
+    const agyPrompt = `${o.appendSystemPrompt ? `${o.appendSystemPrompt}\n\n` : ''}${AGY_RULES}\n\n---\n\n${o.prompt}`;
+    const args = agy ? [`-p=${agyPrompt}`, '--output-format', 'stream-json', '--model', o.model] : ['-p', '--output-format', 'stream-json', '--model', o.model];
     const env = { ...process.env };
-    if (grok) {
+    if (agy) {
+      args.push('--mode', 'accept-edits', '--settings', JSON.stringify({ permissions: agyPermissions(o.allowedTools) }));
+      if (o.resume) args.push('--conversation', o.resume);
+      if (o.schema) args.push('--json-schema', JSON.stringify(o.schema));
+      delete env.CLAUDE_CONFIG_DIR;   // o agy usa o próprio login (~/.gemini), não os perfis do Claude Code
+    } else if (grok) {
       // O `acceptEdits` do Grok não autoriza edições sem terminal: sem regra explícita ele nega Edit/Write. Quem edita precisa listá-las.
       const deny = (o.disallowedTools ?? '').split(',').map((t) => t.trim());
       const edits = ['Edit', 'Write'].filter((t) => !deny.includes(t));
@@ -97,11 +121,38 @@ export function runClaude(o: RunOpts): Promise<RunResult> {
     const res: RunResult = { ok: false, cancelled: false, text: '', structured: null, sessionId: null, costUsd: null };
     let buf = '';
     let stderr = '';
+    const agyText = new Map<number, string>();   // texto da resposta chega em pedaços (text_delta) por passo
+    const agySeen = new Set<number>();
+    let agyLastCmd = '';
 
     const handle = (line: string) => {
       if (!line.trim()) return;
       let ev: any;
       try { ev = JSON.parse(line); } catch { return; }
+      if (agy) {
+        if (ev.event === 'init') {
+          if (o.taskId && ev.init?.model) logEvent(o.taskId, 'phase', `Rodando com ${ev.init.model} (CLI agy)`);
+        } else if (ev.event === 'step_update') {
+          const s = ev.step_update ?? {};
+          if (s.conversation_id && res.sessionId !== s.conversation_id) { res.sessionId = s.conversation_id; o.onSession?.(s.conversation_id); }
+          if (s.step_type === 'tool' && !agySeen.has(s.step_index)) {
+            agySeen.add(s.step_index);
+            if (s.tool_name === 'run_command') agyLastCmd = brief(s.tool_info?.parameters);
+            if (o.taskId) logEvent(o.taskId, 'tool', `${s.tool_name}: ${brief(s.tool_info?.parameters)}`);
+          } else if (s.step_type === 'agent_response') {
+            agyText.set(s.step_index, (agyText.get(s.step_index) ?? '') + (s.text_delta ?? ''));
+            if (s.state === 'DONE') { const t = (agyText.get(s.step_index) ?? '').trim(); agyText.delete(s.step_index); if (o.taskId && t) logEvent(o.taskId, 'text', t); }
+          }
+        } else if (ev.event === 'result') {
+          const r = ev.result ?? {};
+          if (r.conversation_id && res.sessionId !== r.conversation_id) { res.sessionId = r.conversation_id; o.onSession?.(r.conversation_id); }
+          res.ok = r.status === 'SUCCESS';
+          res.text = typeof r.response === 'string' ? r.response : '';
+          res.structured = r.structured_output ?? null;
+          if (!res.ok) res.error = typeof r.error === 'string' ? r.error : r.error ? JSON.stringify(r.error) : String(r.status ?? 'erro desconhecido');
+        }
+        return;
+      }
       // O CLI informa na partida qual modelo realmente subiu: fica no chat como prova de quem está executando.
       if (ev.type === 'system' && ev.subtype === 'init' && o.taskId && ev.model) logEvent(o.taskId, 'phase', `Rodando com ${ev.model} (CLI ${bin})`);
       if (ev.session_id) {
@@ -139,6 +190,7 @@ export function runClaude(o: RunOpts): Promise<RunResult> {
       const t = d.toString(); stderr += t;
       // O Grok avisa no stderr quando nega uma ação sem regra de permissão: sem isso a tarefa pareceria só "incompleta".
       if (grok && o.taskId) for (const l of t.split('\n')) if (/^permission required/i.test(l.trim())) logEvent(o.taskId, 'tool', `Negado pelo Grok: ${l.trim().replace(/^permission required:\s*/i, '')}`);
+      if (agy && o.taskId) for (const l of t.split('\n')) if (/auto-denied/i.test(l)) logEvent(o.taskId, 'tool', `Negado pelo Antigravity: ${agyLastCmd || 'um comando fora da lista permitida'}`);
     });
     child.on('error', (e) => { res.error = `não consegui iniciar o ${bin}: ${e.message}`; resolve(res); });
     child.on('close', (code) => {
@@ -151,6 +203,15 @@ export function runClaude(o: RunOpts): Promise<RunResult> {
       if (!res.ok && res.error?.startsWith('Tempo esgotado')) { /* mantém a mensagem do timeout */ }
       if (grok && !res.ok && /\b402\b|run out of credits|spending-limit|Grok subscription/i.test(`${res.error ?? ''} ${stderr}`))
         res.error = 'O Grok recusou: a conta dele está sem créditos ou sem assinatura (erro 402). Adicione créditos em grok.com ou use um modelo Claude nesta tarefa.';
+      if (agy) {
+        // Comando fora da lista: o agy nega em silêncio. Termina com SUCCESS e resposta vazia, e o aviso só aparece no stderr.
+        if (res.ok && !res.text.trim() && /auto-denied/i.test(stderr)) {
+          res.ok = false;
+          res.error = `O Antigravity tentou rodar um comando fora da lista permitida do projeto e parou sem resposta${agyLastCmd ? `: ${agyLastCmd}` : ''}. Se for seguro, libere em Ajustes → ferramentas permitidas e execute de novo.`;
+        }
+        if (!res.ok && /quota|rate.?limit|exhaust|resource_exhausted|\b429\b/i.test(`${res.error ?? ''} ${stderr}`))
+          res.error = 'O Antigravity recusou: a cota acabou ou o limite de uso foi atingido. Veja `agy usage` no terminal, espere o reset ou use outro modelo nesta tarefa.';
+      }
       if (!res.ok && !res.error) {
         // O Grok encerra sem "result" quando nega uma ação (não há como pedir aprovação): explica qual e onde liberar.
         const denied = grok ? stderr.match(/permission required: (.+?) was not run/i)?.[1] : null;
@@ -167,6 +228,6 @@ export function runClaude(o: RunOpts): Promise<RunResult> {
     });
 
     child.stdin.on('error', () => { /* processo pode morrer antes */ });
-    child.stdin.end(o.prompt);
+    child.stdin.end(agy ? '' : o.prompt);
   });
 }
