@@ -1,0 +1,6 @@
+node_modules
+.env
+
+# gerado pelo build (npm run build)
+web/dist
+web/.astro

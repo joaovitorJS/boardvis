@@ -1,0 +1,7 @@
+---
+import Base from '../layouts/Base.astro';
+import TaskPage from '../components/TaskPage';
+---
+<Base>
+  <TaskPage client:only="react" />
+</Base>

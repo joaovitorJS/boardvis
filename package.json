@@ -1,0 +1,20 @@
+{
+  "name": "boardvis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix web run build",
+    "start": "node src/server.ts",
+    "dev:api": "node --watch src/server.ts",
+    "dev:web": "npm --prefix web run dev"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "hono": "^4.6.0",
+    "qrcode": "^1.5.4"
+  }
+}

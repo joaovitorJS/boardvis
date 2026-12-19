@@ -1,0 +1,21 @@
+---
+import '../styles/global.css';
+const favicon =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235457e5'/%3E%3Crect x='7' y='7' width='5' height='18' rx='1.5' fill='white'/%3E%3Crect x='14' y='7' width='5' height='11' rx='1.5' fill='white' opacity='.8'/%3E%3Crect x='21' y='7' width='5' height='14' rx='1.5' fill='white' opacity='.6'/%3E%3C/svg%3E";
+---
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>boardvis</title>
+    <link rel="icon" href={favicon} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
