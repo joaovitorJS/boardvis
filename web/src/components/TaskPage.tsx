@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Preview, type Project, type Task, type TaskEvent } from '../lib/api';
-import { STATUS_TXT, engineOf, modelName, statusTone } from '../lib/domain';
+import { STATUS_TXT, engineOf, modelName, modelShort, statusTone, type Engine } from '../lib/domain';
 import { canDictate, useDictation } from '../lib/speech';
 import { ActionButton } from './ActionButton';
 import { ConfirmDialog } from './Dialogs';
@@ -12,6 +12,7 @@ import { Conversation, DiffTab, PreviewPanel, ReviewSummary, SessionPanel, Stepp
 import { ToastProvider, useToast } from './Toasts';
 
 type Tab = 'agente' | 'revisao' | 'codigo' | 'sessao' | 'testar' | 'detalhes';
+const ENGINES: [Engine, string][] = [['claude', 'Claude'], ['grok', 'Grok'], ['agy', 'Antigravity']];
 type Draft = { title?: string; description?: string; model?: string };
 const CHIPS = ['Explique o que você mudou', 'Rode os testes de novo', 'Adicione testes para isso'];
 
@@ -112,6 +113,13 @@ function Page() {
   };
   const tabs: [Tab, string][] = [['agente', 'Agente'], ['revisao', 'Revisão'], ['codigo', 'Código'], ['sessao', 'Sessão'], ['testar', 'Testar'], ['detalhes', 'Detalhes']];
   const model = dr.model ?? task.model ?? task.suggested_model ?? models[1];
+  const engineModels = models.filter((m) => engineOf(m) === engineOf(model));
+  // Trocar de agente escolhe o modelo dele: no Claude, o sugerido (ou Sonnet); nos demais, o primeiro da lista.
+  const pickEngine = (e: Engine) => {
+    if (e === engineOf(model)) return;
+    const ms = models.filter((m) => engineOf(m) === e);
+    setDraft({ ...dr, model: e === 'claude' ? (task.suggested_model && ms.includes(task.suggested_model) ? task.suggested_model : ms[1] ?? ms[0]) : ms[0] });
+  };
 
   const chat = (
     <section className="tp-chat" aria-label="Conversa">
@@ -170,10 +178,21 @@ function Page() {
               <input id="f-title" className="input" disabled={!editable} value={dr.title ?? task.title} onChange={(e) => setDraft({ ...dr, title: e.target.value })} /></div>
             <div className="field"><label htmlFor="f-desc">O que o agente deve fazer</label>
               <AutoGrow id="f-desc" className="input grow" disabled={!editable} value={dr.description ?? task.description} onChange={(e) => setDraft({ ...dr, description: e.target.value })} /></div>
-            <div className="field"><span className="lbl">Modelo</span>
-              <div className="seg" role="radiogroup" aria-label="Modelo">
-                {models.map((m) => <label key={m}><input type="radio" name="model" value={m} checked={model === m} disabled={!modelEditable} onChange={() => setDraft({ ...dr, model: m })} /><span>{modelName(m)}{m === task.suggested_model ? ' ✦' : ''}</span></label>)}
+            <div className="field"><span className="lbl">Agente</span>
+              <div className="seg" role="radiogroup" aria-label="Agente">
+                {ENGINES.filter(([e]) => models.some((m) => engineOf(m) === e)).map(([e, label]) => (
+                  <label key={e}><input type="radio" name="engine" value={e} checked={engineOf(model) === e} disabled={!modelEditable} onChange={() => pickEngine(e)} /><span>{label}</span></label>
+                ))}
               </div>
+            </div>
+            {engineModels.length > 1 && (
+              <div className="field"><span className="lbl">Modelo</span>
+                <div className="seg" role="radiogroup" aria-label="Modelo">
+                  {engineModels.map((m) => <label key={m}><input type="radio" name="model" value={m} checked={model === m} disabled={!modelEditable} onChange={() => setDraft({ ...dr, model: m })} /><span>{modelShort(m)}{m === task.suggested_model ? ' ✦' : ''}</span></label>)}
+                </div>
+              </div>
+            )}
+            <div className="field">
               {task.status === 'pr_open' && <p className="help">Com o PR aberto, o modelo escolhido vale para os próximos ajustes pedidos no chat. O novo agente continua a partir da branch, sem refazer o trabalho.</p>}
               {engineOf(model) === 'grok' && <p className="help">Roda pelo CLI do Grok, com o login do próprio <code>grok</code>: o perfil do projeto não se aplica e o custo em dólar não é medido. A revisão do código continua sendo feita pelo Claude.</p>}
               {engineOf(model) === 'agy' && <p className="help">Roda pelo CLI do Antigravity (<code>agy</code>), com o login da sua conta Google: o perfil do projeto não se aplica e o custo em dólar não é medido. Há limite de uso do plano (veja com <code>agy usage</code>). Comandos fora da lista permitida são negados e a revisão do código continua sendo do Claude.</p>}

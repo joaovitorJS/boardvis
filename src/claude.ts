@@ -61,10 +61,12 @@ const GROK_RULES = 'Permissões: comandos fora da lista permitida são recusados
 
 // Antigravity: as regras vão por --settings (só desta execução). A lista `allow` só confere o PRIMEIRO comando de uma cadeia (`ls && rm x` passa com `command(ls)`),
 // mas `deny` vale para a cadeia inteira: por isso o que o projeto exclui de propósito (push, rebase, reset…) entra como deny. Leitura simples (whoami, pwd…) já passa sem regra.
-const AGY_DENY = ['git push', 'git rebase', 'git reset', 'sudo', 'rm -rf', 'rm -fr', 'curl', 'wget', 'ssh', 'scp'];
+const AGY_DENY = ['git push', 'git rebase', 'git reset', 'git branch -D', 'git branch -d', 'git branch -m', 'git branch -M', 'sudo', 'rm -rf', 'rm -fr', 'curl', 'wget', 'ssh', 'scp'];
+// Leitura que o agente usa o tempo todo e que a lista do projeto não precisa repetir (git branch -a, git rev-parse HEAD…). Apagar/renomear branch fica em AGY_DENY.
+const AGY_READ_ONLY = ['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'git branch', 'git rev-parse', 'git rev-list', 'git ls-files', 'git blame', 'git grep', 'git describe'];
 const AGY_RULES = 'Regras de execução: comandos fora da lista permitida são recusados. Para criar ou editar arquivos use as ferramentas de arquivo, nunca echo nem redirecionamentos (>). Nunca use git push, git rebase nem git reset.';
 export function agyPermissions(allowedTools?: string) {
-  const allow = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd'].map((c) => `command(${c})`));
+  const allow = new Set(AGY_READ_ONLY.map((c) => `command(${c})`));
   // Formato do projeto (Claude): Bash(git status:*) → command(git status)
   for (const t of (allowedTools ?? '').split(',')) { const m = t.trim().match(/^Bash\((.+?)(?::\*)?\)$/); if (m) allow.add(`command(${m[1].trim()})`); }
   return { allow: [...allow], deny: AGY_DENY.map((c) => `command(${c})`) };

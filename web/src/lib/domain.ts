@@ -15,6 +15,8 @@ const MODEL_NAMES: Record<string, string> = {
 /** Qual CLI roda o modelo: o mesmo critério do servidor (src/claude.ts). */
 export type Engine = 'claude' | 'grok' | 'agy';
 export const engineOf = (m?: string | null): Engine => (m?.startsWith('grok') ? 'grok' : m?.startsWith('gemini-') ? 'agy' : 'claude');
+/** Nome curto, para quando o agente já está escolhido ao lado (ex.: "Helium (médio)"). */
+export const modelShort = (m?: string | null) => modelName(m).replace(/^Gemini /, '');
 export const modelName = (m?: string | null) => (m && MODEL_NAMES[m]) || m || 'Sem modelo';
 
 /** "há 5 min", "há 3 h", "há 2 d" a partir do timestamp UTC do SQLite. */
